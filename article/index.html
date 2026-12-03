@@ -1,0 +1,199 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Per-Agent Identity for MCP Servers: Scopes, Revocation and Acting for Users with Keycloak</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{max-width:760px;margin:40px auto;padding:0 20px;font:18px/1.6 Georgia,serif;color:#222}pre{background:#f5f5f5;padding:12px;overflow:auto;font-size:14px}code{font-size:15px}img{max-width:100%}.sub{color:#555;font-size:20px}</style></head><body><article><h1>Per-Agent Identity for MCP Servers: Scopes, Revocation and Acting for Users with Keycloak</h1><p class="sub">Stop sharing one API key between your AI agents. A tested, open-source demo with Keycloak and the MCP TypeScript SDK.</p><p>Most teams connect their AI agents to internal tools the quick way:
+one API key, shared by every agent. It works on day one. Then three
+things go wrong.</p>
+<ul>
+<li>Every agent can call every tool, including the dangerous ones.</li>
+<li>The log says “someone with the key” did it.</li>
+<li>You cannot cut off one misbehaving agent without breaking all the
+others.</li>
+</ul>
+<p>I wanted to see how far I could get on these problems with tools most
+companies already run, without writing any custom auth code. The answer:
+almost all the way, with Keycloak and the official MCP TypeScript SDK.
+The demo is open source, runs with one <code>docker compose up</code>,
+and proves every claim with 25 checks in CI: <a
+href="https://github.com/snigdhasambitak/keycloak-mcp-agents">github.com/snigdhasambitak/keycloak-mcp-agents</a>.</p>
+<figure><img src="images/before-after.png" alt="Before: two agents share one key to an MCP server with all tools open. After: each agent gets its own token from Keycloak with only its scopes." width="700"></figure>
+<h2>What already exists</h2>
+<p>This is not a new idea, and you should know the good material that is
+already out there.</p>
+<ul>
+<li><a
+href="https://www.keycloak.org/securing-apps/mcp-authz-server">Keycloak’s
+own MCP guide</a> explains how to use Keycloak as the authorization
+server for MCP.</li>
+<li>The <a
+href="https://modelcontextprotocol.io/docs/tutorials/security">MCP
+security tutorial</a> uses Keycloak too, with a user signing in.</li>
+<li><a
+href="https://www.couchbase.com/developers/tutorials/mcp-server-oauth-keycloak-m2m-setup/">Couchbase’s
+machine-to-machine tutorial</a> is the closest match: headless agents
+with client credentials, one scope for read tools and one for write
+tools.</li>
+<li><a
+href="https://github.com/augmentia-de/keycloak-mcp-sample">keycloak-mcp-sample</a>
+shows a Quarkus server returning <code>403 insufficient_scope</code> per
+tool.</li>
+</ul>
+<p>What I could not find in one place: a before and after with a shared
+key, instant revocation of one agent, an audit log that names the agent
+and the user behind every call, and an automated check that proves each
+of these. That is what this demo adds, together with the traps I hit on
+the way.</p>
+<h2>The setup</h2>
+<p>One MCP server exposes three tools: <code>list_tickets</code>,
+<code>list_invoices</code> and <code>refund_invoice</code>. Two agents
+call it: a support agent and a billing agent.</p>
+<p>In Keycloak:</p>
+<ul>
+<li><strong>Each agent is its own confidential client</strong> using the
+client credentials grant. Each has its own secret and gets its own
+tokens.</li>
+<li><strong>Each tool permission is a client scope</strong>:
+<code>tickets:read</code>, <code>invoices:read</code>,
+<code>invoices:refund</code>. The support agent only gets
+<code>tickets:read</code>. The billing agent gets
+<code>invoices:read</code>, plus <code>invoices:refund</code> as an
+optional scope it has to ask for.</li>
+<li><strong>Each scope carries an audience mapper</strong> that puts the
+MCP server’s URL into the token’s <code>aud</code> claim, so no other
+service accepts the token.</li>
+</ul>
+<p>On the MCP server, the SDK does the work.
+<code>requireBearerAuth</code> rejects requests without a valid token
+and serves the protected resource metadata, so clients find Keycloak on
+their own. Each tool gets a scope check:</p>
+<pre><code>server.registerTool(&#39;refund_invoice&#39;, {
+  description: &#39;Refund an invoice in full&#39;,
+  inputSchema: refundInput,
+  scopeChallenge: requireScopes(&#39;invoices:refund&#39;),
+}, handler);</code></pre>
+<p>A missing scope returns <code>403 insufficient_scope</code>. The
+agents use the SDK’s <code>ClientCredentialsProvider</code>, so they
+fetch and refresh their tokens without any code of mine.</p>
+<p>The result, as <code>npm run check</code> prints it:</p>
+<pre><code>Before: one shared key
+ok    shared key lists tickets: allowed
+ok    shared key refunds an invoice: allowed
+After: one identity per agent
+ok    support agent lists tickets: allowed
+ok    support agent lists invoices: refused
+ok    support agent refunds: refused
+ok    billing agent lists invoices: allowed
+ok    billing agent refunds: allowed</code></pre>
+<p>And the audit log finally says who did what:</p>
+<pre><code>{&quot;agent&quot;:&quot;support-agent&quot;,&quot;tool&quot;:&quot;refund_invoice&quot;,&quot;outcome&quot;:&quot;denied&quot;,&quot;reason&quot;:&quot;missing scope invoices:refund&quot;}
+{&quot;agent&quot;:&quot;billing-agent&quot;,&quot;tool&quot;:&quot;refund_invoice&quot;,&quot;args&quot;:{&quot;invoiceId&quot;:&quot;INV-1002&quot;},&quot;outcome&quot;:&quot;allowed&quot;}</code></pre>
+<h2>Cutting off one agent</h2>
+<p>Open the Keycloak admin console, find <code>billing-agent</code>,
+switch Enabled off. Its next call fails. The support agent keeps
+working.</p>
+<p>This only works because the server asks Keycloak about every token
+(token introspection) instead of only checking the signature. A disabled
+client’s tokens become inactive at once. Keycloak also records the
+refused login as a <code>CLIENT_LOGIN_ERROR</code> event with
+<code>client_disabled</code>, and the MCP server logs the refused token
+with the agent it claims to come from.</p>
+<p>That has a cost: one round trip to Keycloak per call. So the demo
+runs a second server that only checks the signature locally against
+Keycloak’s published keys. The check script takes one token, disables
+the agent, and sends the same token to both servers:</p>
+<pre><code>ok    disabled agent&#39;s existing token, server asks Keycloak: refused
+ok    disabled agent&#39;s existing token, server checks locally (until it expires): allowed</code></pre>
+<p>Neither choice is wrong. Local checks are faster, introspection is
+instant revocation. Pick per server, and keep token lifetimes short
+where you check locally.</p>
+<h2>When the agent works for a
+person</h2>
+<p>Agents often act for a user. Then two questions matter: may this
+agent call the tool, and may this person?</p>
+<figure><img src="images/on-behalf-of.png" alt="Alice signs in, the billing agent exchanges her token at Keycloak for a token for the MCP server, then calls the tool. The token carries sub alice, azp billing-agent, the refund scope and her role." width="700"></figure>
+<p>Alice signs in to a chat app and gets a token meant for the agents.
+The agent swaps it for a token meant for the MCP server, using
+Keycloak’s <a
+href="https://www.keycloak.org/securing-apps/token-exchange">standard
+token exchange</a>. The new token carries Alice as the subject, the
+agent as <code>azp</code>, the agent’s own scopes, and only the user
+roles the agent is allowed to see.</p>
+<p>Two layers then guard the refund. In Keycloak, the
+<code>invoices:refund</code> scope has a role mapping to
+<code>refund-approver</code>, and Keycloak only grants that scope to
+someone who holds the role, so Bob cannot even get it. On the server,
+<code>refund_invoice</code> checks the role again before it moves any
+money.</p>
+<pre><code>ok    billing agent for alice refunds: allowed
+ok    billing agent for bob refunds (bob may not approve refunds): refused
+ok    support agent for alice refunds (agent lacks the scope): refused</code></pre>
+<pre><code>{&quot;agent&quot;:&quot;billing-agent&quot;,&quot;user&quot;:&quot;alice&quot;,&quot;tool&quot;:&quot;refund_invoice&quot;,&quot;args&quot;:{&quot;invoiceId&quot;:&quot;INV-1003&quot;},&quot;outcome&quot;:&quot;allowed&quot;}
+{&quot;agent&quot;:&quot;billing-agent&quot;,&quot;user&quot;:&quot;bob&quot;,&quot;tool&quot;:&quot;refund_invoice&quot;,&quot;outcome&quot;:&quot;denied&quot;,&quot;reason&quot;:&quot;user lacks role refund-approver&quot;}</code></pre>
+<h2>Real AI clients, no
+registration</h2>
+<figure><img src="images/real-client.png" alt="Claude Code calls the MCP server, gets a 401, signs Alice in at Keycloak with its metadata URL as client ID, Keycloak fetches the metadata from claude.ai, and Claude Code calls again with the token." width="700"></figure>
+<p>Claude Code and VS Code can sign a user in to this server too.
+Keycloak supports client ID metadata documents: the client’s ID is a
+URL, and Keycloak fetches the client’s metadata from it. The realm
+trusts only metadata on <code>claude.ai</code> and
+<code>vscode.dev</code>, and only issues those tokens for this one MCP
+server. An untrusted URL gets “Client not found”.</p>
+<p>The check script walks the whole browser flow with curl, the same
+steps Claude Code takes: login form, consent, code for token. It then
+calls the tools with the token it gets back:</p>
+<pre><code>ok    Claude Code signed in as alice lists invoices: allowed
+ok    Claude Code signed in as alice refunds: allowed
+ok    Claude Code signed in as bob refunds: refused</code></pre>
+<p>Both Keycloak features involved are experimental today, so treat this
+part as a preview.</p>
+<h2>The traps</h2>
+<p>These cost me the most time, and none of them is obvious from the
+docs.</p>
+<p><strong>Keycloak only lets a client introspect tokens issued for
+it.</strong> My MCP server’s client was called <code>mcp-server</code>,
+and every introspection came back <code>active: false</code>. Keycloak
+checks that the introspecting client is in the token’s audience. The
+fix: name the server’s client after its URL, so the audience the SDK
+checks and the audience Keycloak checks are the same value.</p>
+<p><strong>A URL as client ID breaks HTTP basic auth.</strong> The colon
+in <code>http://</code> splits the username. Send <code>client_id</code>
+and <code>client_secret</code> as form fields instead.</p>
+<p><strong>The MCP client asks for every scope the server
+advertises.</strong> If the protected resource metadata lists
+<code>scopes_supported</code>, the SDK’s client credentials provider
+requests all of them, even when you pass your own <code>scope</code>.
+Keycloak refuses with <code>invalid_scope</code> because no agent has
+all of them. Leave the list out.</p>
+<p><strong>A scope with a role mapping needs the role.</strong> Keycloak
+drops a client scope from the token when the subject holds none of the
+roles mapped to it, service accounts included. That is how Bob is kept
+away from the refund scope, and it is also why the billing agent’s own
+service account needs the role.</p>
+<p><strong>For token exchange, the user’s token must name the agent as
+audience.</strong> Otherwise Keycloak rejects the exchange. The chat app
+gets audience mappers for each agent.</p>
+<p><strong>The SDK client checks that the server is who its metadata
+says.</strong> A server on another port that advertises the first
+server’s URL is refused. Good behaviour, but surprising when you run two
+copies side by side.</p>
+<p><strong>Re-enabling a client brings its tokens back.</strong>
+Unexpired tokens become valid again. To cut an agent off for good, leave
+it disabled or delete it.</p>
+<p><strong>Consent is remembered.</strong> The first sign-in by a new
+client shows a consent page. After that, Keycloak redirects straight
+back with a code. A script that expects the consent page breaks on the
+second run.</p>
+<h2>Limits</h2>
+<p>This is a demo. It runs Keycloak in dev mode over plain HTTP with
+secrets in the realm file. Users sign in with a password straight to the
+chat app so the demo runs without a browser; a real app uses the
+authorization code flow. Revoking a user’s token does not revoke a token
+already exchanged from it, according to Keycloak’s docs, so keep
+lifetimes short. Cross-app access (ID-JAG) is not covered yet.</p>
+<h2>Try it</h2>
+<pre><code>git clone https://github.com/snigdhasambitak/keycloak-mcp-agents
+cd keycloak-mcp-agents
+docker compose up -d --build
+npm install
+npm run check</code></pre>
+<p>You need Docker and Node 24 or later. Issues and pull requests are
+welcome, especially from people running agents against real tools: I
+would like to know which of these problems you hit first.</p>
+</article></body></html>
