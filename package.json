@@ -1,6 +1,6 @@
 {
   "name": "keycloak-mcp-agents",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Per-agent identity, per-tool scopes and instant revocation for MCP servers, using only Keycloak and the MCP SDK",
   "license": "Apache-2.0",
   "repository": {
@@ -23,7 +23,8 @@
     "@modelcontextprotocol/express": "^2.0.2",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
-    "express": "^5.3.0"
+    "express": "^5.3.0",
+    "jose": "^6.2.19"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
