@@ -1,0 +1,41 @@
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: http://localhost:8080
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      retries: 30
+
+  mcp-server:
+    build: .
+    environment:
+      AUTH_MODE: keycloak
+      KEYCLOAK_URL: http://keycloak:8080
+      MCP_CLIENT_SECRET: mcp-server-demo-secret
+      MCP_PUBLIC_URL: http://localhost:3000/mcp
+    ports:
+      - "3000:3000"
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
+  mcp-server-shared-key:
+    build: .
+    environment:
+      AUTH_MODE: shared-key
+      SHARED_KEY: demo-shared-key
+      PORT: "3001"
+      MCP_PUBLIC_URL: http://localhost:3001/mcp
+    ports:
+      - "3001:3001"
