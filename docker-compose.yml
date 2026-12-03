@@ -9,7 +9,7 @@ services:
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_HEALTH_ENABLED: "true"
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
     healthcheck:
@@ -25,7 +25,7 @@ services:
       MCP_CLIENT_SECRET: mcp-server-demo-secret
       MCP_PUBLIC_URL: http://localhost:8091/mcp
     ports:
-      - "8091:8091"
+      - "127.0.0.1:8091:8091"
     depends_on:
       keycloak:
         condition: service_healthy
@@ -39,7 +39,7 @@ services:
       PORT: "8093"
       MCP_PUBLIC_URL: http://localhost:8091/mcp
     ports:
-      - "8093:8093"
+      - "127.0.0.1:8093:8093"
     depends_on:
       keycloak:
         condition: service_healthy
@@ -52,4 +52,4 @@ services:
       PORT: "8092"
       MCP_PUBLIC_URL: http://localhost:8092/mcp
     ports:
-      - "8092:8092"
+      - "127.0.0.1:8092:8092"

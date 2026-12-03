@@ -4,6 +4,7 @@ import { OAuthError, OAuthErrorCode } from '@modelcontextprotocol/server';
 import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
 
 export interface TokenClaims {
+  sub?: string;
   client_id?: string;
   azp?: string;
   scope?: string;
@@ -16,10 +17,11 @@ export interface TokenClaims {
 export interface Caller {
   agent: string;
   user?: string;
+  subject?: string;
   roles: string[];
 }
 
-const SERVICE_ACCOUNT_PREFIX = 'service-account-';
+const HTTP_TIMEOUT_MS = 5000;
 
 export function toAuthInfo(token: string, claims: TokenClaims, resourceUrl: URL): AuthInfo {
   const clientId = claims.client_id ?? claims.azp;
@@ -27,21 +29,22 @@ export function toAuthInfo(token: string, claims: TokenClaims, resourceUrl: URL)
   const audiences = Array.isArray(claims.aud) ? claims.aud : claims.aud ? [claims.aud] : [];
   const resource = audiences.find((a) => a.replace(/\/$/, '') === resourceUrl.href.replace(/\/$/, ''));
   const username = claims.preferred_username;
-  const user = username && !username.startsWith(SERVICE_ACCOUNT_PREFIX) ? username : undefined;
+  if (!username) throw new OAuthError(OAuthErrorCode.InvalidToken, 'Token has no preferred_username');
+  const user = username === `service-account-${clientId}` ? undefined : username;
   return {
     token,
     clientId,
     scopes: claims.scope ? claims.scope.split(' ') : [],
     expiresAt: claims.exp,
     resource: resource ? new URL(resource) : undefined,
-    extra: { user, roles: claims.roles ?? [] },
+    extra: { user, subject: claims.sub, roles: claims.roles ?? [] },
   };
 }
 
 export function callerOf(authInfo: AuthInfo | undefined): Caller {
   if (!authInfo) return { agent: 'shared-key', roles: [] };
-  const extra = authInfo.extra as { user?: string; roles?: string[] } | undefined;
-  return { agent: authInfo.clientId, user: extra?.user, roles: extra?.roles ?? [] };
+  const extra = authInfo.extra as { user?: string; subject?: string; roles?: string[] } | undefined;
+  return { agent: authInfo.clientId, user: extra?.user, subject: extra?.subject, roles: extra?.roles ?? [] };
 }
 
 export function introspectionVerifier(introspectionUrl: string, resourceUrl: URL, clientSecret: string): OAuthTokenVerifier {
@@ -51,6 +54,7 @@ export function introspectionVerifier(introspectionUrl: string, resourceUrl: URL
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ client_id: resourceUrl.href, client_secret: clientSecret, token }),
+        signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
       });
       if (!response.ok) throw new Error(`Keycloak introspection returned HTTP ${response.status}`);
       const claims = (await response.json()) as TokenClaims & { active: boolean };
@@ -61,7 +65,7 @@ export function introspectionVerifier(introspectionUrl: string, resourceUrl: URL
 }
 
 export function localJwtVerifier(jwksUrl: string, issuer: string, resourceUrl: URL): OAuthTokenVerifier {
-  const keys = createRemoteJWKSet(new URL(jwksUrl));
+  const keys = createRemoteJWKSet(new URL(jwksUrl), { timeoutDuration: HTTP_TIMEOUT_MS });
   return {
     async verifyAccessToken(token) {
       try {
