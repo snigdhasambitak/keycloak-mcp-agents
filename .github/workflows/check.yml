@@ -20,7 +20,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: docker compose up -d --build --wait
-      - run: curl --silent --fail --retry 30 --retry-connrefused --retry-delay 2 http://localhost:8091/.well-known/oauth-protected-resource/mcp
+      - run: curl --silent --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8091/.well-known/oauth-protected-resource/mcp
       - run: npm run check
       - if: failure()
         run: docker compose logs
