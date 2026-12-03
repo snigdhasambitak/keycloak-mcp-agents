@@ -1,5 +1,7 @@
 # keycloak-mcp-agents
 
+[![check](https://github.com/snigdhasambitak/keycloak-mcp-agents/actions/workflows/check.yml/badge.svg)](https://github.com/snigdhasambitak/keycloak-mcp-agents/actions/workflows/check.yml) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
 Give each AI agent its own identity and its own permissions when it calls your MCP tools, using only what Keycloak and the MCP SDK already provide.
 
 ## The problem
@@ -91,6 +93,10 @@ Open http://localhost:8080/admin (user `admin`, password `admin`), go to the `ag
 - Re-enabling a client makes its unexpired tokens valid again. To cut an agent off for good, leave it disabled or delete the client.
 - Agents act as themselves here. Acting on behalf of a signed-in user (token exchange, or ID-JAG) is not covered yet.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).
+
 ## License
 
-Apache-2.0
+Apache-2.0. See [LICENSE](LICENSE).

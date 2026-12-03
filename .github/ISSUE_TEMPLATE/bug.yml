@@ -1,0 +1,13 @@
+name: Something does not work
+description: The demo or the check fails for you
+body:
+  - type: textarea
+    attributes:
+      label: What happened
+      description: The command you ran and its output, including `npm run check`.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Versions
+      description: Docker, Node and operating system.

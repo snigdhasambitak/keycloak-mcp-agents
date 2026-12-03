@@ -1,6 +1,12 @@
 {
   "name": "keycloak-mcp-agents",
   "version": "0.1.0",
+  "description": "Per-agent identity, per-tool scopes and instant revocation for MCP servers, using only Keycloak and the MCP SDK",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/snigdhasambitak/keycloak-mcp-agents.git"
+  },
   "private": true,
   "type": "module",
   "engines": {
