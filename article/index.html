@@ -17,24 +17,22 @@ href="https://github.com/snigdhasambitak/keycloak-mcp-agents">github.com/snigdha
 <h2>What already exists</h2>
 <p>This is not a new idea, and you should know the good material that is
 already out there.</p>
-<ul>
-<li><a
+<p><a
 href="https://www.keycloak.org/securing-apps/mcp-authz-server">Keycloak’s
 own MCP guide</a> explains how to use Keycloak as the authorization
-server for MCP.</li>
-<li>The <a
+server for MCP.</p>
+<p>The <a
 href="https://modelcontextprotocol.io/docs/tutorials/security">MCP
-security tutorial</a> uses Keycloak too, with a user signing in.</li>
-<li><a
+security tutorial</a> uses Keycloak too, with a user signing in.</p>
+<p><a
 href="https://www.couchbase.com/developers/tutorials/mcp-server-oauth-keycloak-m2m-setup/">Couchbase’s
 machine-to-machine tutorial</a> is the closest match: headless agents
 with client credentials, one scope for read tools and one for write
-tools.</li>
-<li><a
+tools.</p>
+<p><a
 href="https://github.com/augmentia-de/keycloak-mcp-sample">keycloak-mcp-sample</a>
 shows a Quarkus server returning <code>403 insufficient_scope</code> per
-tool.</li>
-</ul>
+tool.</p>
 <p>What I could not find in one place: a before and after with a shared
 key, instant revocation of one agent, an audit log that names the agent
 and the user behind every call, and an automated check that proves each
