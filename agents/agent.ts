@@ -7,7 +7,7 @@ const tokenEndpoint = `${issuer}/protocol/openid-connect/token`;
 const onBehalfOf = process.env.ON_BEHALF_OF;
 
 const demoAgents: Record<string, { secret: string; scope?: string }> = {
-  'support-agent': { secret: 'support-agent-demo-secret' },
+  'support-agent': { secret: 'support-agent-demo-secret', scope: process.env.SUPPORT_SCOPE ?? 'tickets:read' },
   'billing-agent': { secret: 'billing-agent-demo-secret', scope: 'invoices:read invoices:refund' },
 };
 
@@ -42,7 +42,7 @@ async function tokenForUser(username: string, clientId: string, clientSecret: st
 }
 
 async function authProvider() {
-  if (process.env.ACCESS_TOKEN) {
+  if (process.env.ACCESS_TOKEN !== undefined) {
     const token = process.env.ACCESS_TOKEN;
     return { token: async () => token };
   }

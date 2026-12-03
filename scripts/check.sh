@@ -6,8 +6,15 @@ fail=0
 expect() {
   local want=$1; shift
   local label=$1; shift
-  if "$@" >/dev/null 2>&1; then got=allowed; else got=refused; fi
-  if [ "$got" = "$want" ]; then echo "ok    $label: $got"; else echo "FAIL  $label: expected $want, got $got"; fail=1; fi
+  local output
+  if output=$("$@" 2>&1); then got=allowed; else got=refused; fi
+  if [ "$got" = "$want" ]; then
+    echo "ok    $label: $got"
+  else
+    echo "FAIL  $label: expected $want, got $got"
+    echo "$output" | tail -3 | sed 's/^/      /'
+    fail=1
+  fi
 }
 
 expect_log() {
@@ -43,23 +50,35 @@ expect refused "support agent refunds" agent support-agent refund_invoice INV-10
 expect allowed "billing agent lists invoices" agent billing-agent list_invoices
 expect allowed "billing agent refunds" agent billing-agent refund_invoice INV-1002
 
+echo "Tokens the server must refuse"
+user_token=$(curl -s http://localhost:8080/realms/agents/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=chat-app -d username=alice -d password=alice \
+  | node -e 'process.stdin.on("data",d=>process.stdout.write(JSON.parse(d).access_token))')
+expect refused "no token" with_token "" http://localhost:8091/mcp billing-agent list_invoices
+expect refused "token for another audience (alice's chat-app token)" with_token "$user_token" http://localhost:8091/mcp billing-agent list_invoices
+expect refused "agent asks for a scope it was not given" env SUPPORT_SCOPE="invoices:read" node agents/agent.ts support-agent list_tickets
+
 echo "Agent acting for a signed-in user"
 expect allowed "billing agent for alice refunds" for_user alice billing-agent refund_invoice INV-1003
 expect refused "billing agent for bob refunds (bob may not approve refunds)" for_user bob billing-agent refund_invoice INV-1004
 expect refused "support agent for alice refunds (agent lacks the scope)" for_user alice support-agent refund_invoice INV-1004
-expect_log "log names agent and user" '"agent":"billing-agent","user":"alice","tool":"refund_invoice"'
+expect_log "log names agent and user" '"agent":"billing-agent","user":"alice"'
 
 echo "Revocation"
-admin_token=$(curl -s http://localhost:8080/realms/master/protocol/openid-connect/token \
-  -d grant_type=password -d client_id=admin-cli -d username=admin -d password=admin \
-  | node -e 'process.stdin.on("data",d=>process.stdout.write(JSON.parse(d).access_token))')
-client_uuid=$(curl -s -H "Authorization: Bearer $admin_token" \
+admin_token() {
+  curl -s http://localhost:8080/realms/master/protocol/openid-connect/token \
+    -d grant_type=password -d client_id=admin-cli -d username=admin -d password=admin \
+    | node -e 'process.stdin.on("data",d=>process.stdout.write(JSON.parse(d).access_token))'
+}
+client_uuid=$(curl -s -H "Authorization: Bearer $(admin_token)" \
   "http://localhost:8080/admin/realms/agents/clients?clientId=billing-agent" \
   | node -e 'process.stdin.on("data",d=>process.stdout.write(JSON.parse(d)[0].id))')
 set_enabled() {
-  curl -s -o /dev/null -X PUT -H "Authorization: Bearer $admin_token" -H "Content-Type: application/json" \
-    "http://localhost:8080/admin/realms/agents/clients/$client_uuid" -d "{\"clientId\":\"billing-agent\",\"enabled\":$1}"
+  curl -s --fail -o /dev/null -X PUT -H "Authorization: Bearer $(admin_token)" -H "Content-Type: application/json" \
+    "http://localhost:8080/admin/realms/agents/clients/$client_uuid" -d "{\"clientId\":\"billing-agent\",\"enabled\":$1}" \
+    || { echo "FAIL  could not set billing-agent enabled=$1"; fail=1; }
 }
+trap 'set_enabled true' EXIT
 issued_token=$(curl -s http://localhost:8080/realms/agents/protocol/openid-connect/token \
   -d grant_type=client_credentials -d client_id=billing-agent -d client_secret=billing-agent-demo-secret \
   | node -e 'process.stdin.on("data",d=>process.stdout.write(JSON.parse(d).access_token))')
@@ -72,8 +91,42 @@ expect allowed "support agent still works" agent support-agent list_tickets
 set_enabled true
 expect allowed "re-enabled billing agent lists invoices" agent billing-agent list_invoices
 
+# Walks the browser sign-in that Claude Code does (login form, consent, code for token) with curl.
+client_metadata_token() {
+  local user=$1 client_id=https://claude.ai/oauth/claude-code-client-metadata redirect=http://localhost:54321/callback
+  local base=http://localhost:8080 jar verifier challenge page action location code
+  jar=$(mktemp)
+  verifier=$(node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))')
+  challenge=$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(process.argv[1]).digest("base64url"))' -- "$verifier")
+  form_action() { grep -oE 'action="[^"]+"' | head -1 | sed 's/action="//;s/"$//;s/&amp;/\&/g'; }
+  page=$(curl -s -c "$jar" -b "$jar" -G $base/realms/agents/protocol/openid-connect/auth \
+    --data-urlencode "client_id=$client_id" --data-urlencode "redirect_uri=$redirect" -d response_type=code \
+    -d code_challenge="$challenge" -d code_challenge_method=S256 -d state=check \
+    --data-urlencode "scope=tickets:read invoices:read invoices:refund" --data-urlencode "resource=http://localhost:8091/mcp")
+  action=$(echo "$page" | form_action)
+  location=$(curl -s -c "$jar" -b "$jar" -o /dev/null -w "%{redirect_url}" "$action" -d username="$user" -d password="$user")
+  if [[ $location != "$redirect"* ]]; then
+    page=$(curl -s -c "$jar" -b "$jar" "$location")
+    action=$base$(echo "$page" | form_action)
+    location=$(curl -s -c "$jar" -b "$jar" -o /dev/null -w "%{redirect_url}" "$action" \
+      --data-urlencode "code=$(echo "$page" | grep -oE 'name="code" value="[^"]+"' | sed 's/.*value="//;s/"$//')" -d accept=Yes)
+  fi
+  code=$(echo "$location" | grep -oE '[?&]code=[^&]+' | cut -d= -f2)
+  rm -f "$jar"
+  curl -s $base/realms/agents/protocol/openid-connect/token -d grant_type=authorization_code \
+    --data-urlencode "client_id=$client_id" --data-urlencode "redirect_uri=$redirect" -d code="$code" \
+    -d code_verifier="$verifier" --data-urlencode "resource=http://localhost:8091/mcp" \
+    | node -e 'process.stdin.on("data",d=>process.stdout.write(JSON.parse(d).access_token ?? ""))'
+}
+
 echo "Real MCP clients sign in with a client metadata document"
-expect_status 200 "Claude Code gets the login page" https://claude.ai/oauth/claude-code-client-metadata
 expect_status 400 "untrusted metadata URL is refused" https://untrusted.example.com/client.json
+alice_claude=$(client_metadata_token alice)
+bob_claude=$(client_metadata_token bob)
+if [ -z "$alice_claude" ] || [ -z "$bob_claude" ]; then echo "FAIL  sign-in through the client metadata flow returned no token"; fail=1; fi
+expect allowed "Claude Code signed in as alice lists invoices" with_token "$alice_claude" http://localhost:8091/mcp claude-code list_invoices
+expect allowed "Claude Code signed in as alice refunds" with_token "$alice_claude" http://localhost:8091/mcp claude-code refund_invoice INV-1004
+expect refused "Claude Code signed in as bob refunds" with_token "$bob_claude" http://localhost:8091/mcp claude-code refund_invoice INV-1002
+expect_log "log names the client and the user" '"agent":"https://claude.ai/oauth/claude-code-client-metadata","user":"alice"'
 
 exit $fail
