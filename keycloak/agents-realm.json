@@ -18,7 +18,7 @@
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
           "config": {
-            "included.custom.audience": "http://localhost:3000/mcp",
+            "included.custom.audience": "http://localhost:8091/mcp",
             "access.token.claim": "true",
             "introspection.token.claim": "true",
             "id.token.claim": "false"
@@ -39,7 +39,7 @@
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
           "config": {
-            "included.custom.audience": "http://localhost:3000/mcp",
+            "included.custom.audience": "http://localhost:8091/mcp",
             "access.token.claim": "true",
             "introspection.token.claim": "true",
             "id.token.claim": "false"
@@ -60,7 +60,43 @@
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
           "config": {
-            "included.custom.audience": "http://localhost:3000/mcp",
+            "included.custom.audience": "http://localhost:8091/mcp",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "name": "agent-context",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "username",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-property-mapper",
+          "config": {
+            "user.attribute": "username",
+            "claim.name": "preferred_username",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "multivalued": "true",
+            "jsonType.label": "String",
             "access.token.claim": "true",
             "introspection.token.claim": "true",
             "id.token.claim": "false"
@@ -80,10 +116,14 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "defaultClientScopes": [
-        "tickets:read"
+        "tickets:read",
+        "agent-context"
       ],
       "optionalClientScopes": [],
-      "fullScopeAllowed": false
+      "fullScopeAllowed": false,
+      "attributes": {
+        "standard.token.exchange.enabled": "true"
+      }
     },
     {
       "clientId": "billing-agent",
@@ -95,15 +135,19 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "defaultClientScopes": [
-        "invoices:read"
+        "invoices:read",
+        "agent-context"
       ],
       "optionalClientScopes": [
         "invoices:refund"
       ],
-      "fullScopeAllowed": false
+      "fullScopeAllowed": false,
+      "attributes": {
+        "standard.token.exchange.enabled": "true"
+      }
     },
     {
-      "clientId": "http://localhost:3000/mcp",
+      "clientId": "http://localhost:8091/mcp",
       "name": "MCP server (token introspection only)",
       "enabled": true,
       "publicClient": false,
@@ -112,6 +156,155 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "fullScopeAllowed": false
+    },
+    {
+      "clientId": "chat-app",
+      "name": "Chat app where users sign in (demo)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "agents audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "support-agent",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "billing agent audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "billing-agent",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
     }
-  ]
+  ],
+  "roles": {
+    "realm": [
+      {
+        "name": "refund-approver",
+        "description": "May approve refunds that an agent makes on their behalf"
+      }
+    ]
+  },
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "firstName": "Alice",
+      "lastName": "Demo",
+      "email": "alice@example.com",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "alice",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "refund-approver"
+      ]
+    },
+    {
+      "username": "bob",
+      "enabled": true,
+      "firstName": "Bob",
+      "lastName": "Demo",
+      "email": "bob@example.com",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "bob",
+          "temporary": false
+        }
+      ],
+      "realmRoles": []
+    }
+  ],
+  "scopeMappings": [
+    {
+      "client": "billing-agent",
+      "roles": [
+        "refund-approver"
+      ]
+    }
+  ],
+  "defaultDefaultClientScopes": [
+    "tickets:read",
+    "invoices:read",
+    "agent-context"
+  ],
+  "defaultOptionalClientScopes": [
+    "invoices:refund"
+  ],
+  "clientProfiles": {
+    "profiles": [
+      {
+        "name": "mcp-clients",
+        "description": "MCP clients that identify themselves with a client metadata document",
+        "executors": [
+          {
+            "executor": "client-id-metadata-document",
+            "configuration": {
+              "cimd-allow-http-scheme": "false",
+              "cimd-allow-permitted-domains": [
+                "claude.ai",
+                "vscode.dev",
+                "code.visualstudio.com",
+                "localhost",
+                "127.0.0.1"
+              ],
+              "cimd-restrict-same-domain": "false",
+              "cimd-resource-indicator-allow-list": [
+                "http://localhost:8091/mcp"
+              ],
+              "accept-public-client-with-confidential-client-only-grant": "true"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "clientPolicies": {
+    "policies": [
+      {
+        "name": "mcp-clients",
+        "description": "Apply the mcp-clients profile to client IDs that are Claude or VS Code metadata URLs",
+        "enabled": true,
+        "conditions": [
+          {
+            "condition": "client-id-uri",
+            "configuration": {
+              "client-id-uri-scheme": [
+                "https"
+              ],
+              "client-id-uri-allow-permitted-domains": [
+                "claude.ai",
+                "vscode.dev"
+              ]
+            }
+          }
+        ],
+        "profiles": [
+          "mcp-clients"
+        ]
+      }
+    ]
+  }
 }

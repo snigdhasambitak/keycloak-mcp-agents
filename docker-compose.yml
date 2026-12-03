@@ -1,7 +1,7 @@
 services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
-    command: start-dev --import-realm
+    command: start-dev --import-realm --features=cimd,resource-indicators
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
@@ -23,9 +23,23 @@ services:
       AUTH_MODE: keycloak
       KEYCLOAK_URL: http://keycloak:8080
       MCP_CLIENT_SECRET: mcp-server-demo-secret
-      MCP_PUBLIC_URL: http://localhost:3000/mcp
+      MCP_PUBLIC_URL: http://localhost:8091/mcp
     ports:
-      - "3000:3000"
+      - "8091:8091"
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
+  mcp-server-local-check:
+    build: .
+    environment:
+      AUTH_MODE: keycloak
+      TOKEN_CHECK: local
+      KEYCLOAK_URL: http://keycloak:8080
+      PORT: "8093"
+      MCP_PUBLIC_URL: http://localhost:8091/mcp
+    ports:
+      - "8093:8093"
     depends_on:
       keycloak:
         condition: service_healthy
@@ -35,7 +49,7 @@ services:
     environment:
       AUTH_MODE: shared-key
       SHARED_KEY: demo-shared-key
-      PORT: "3001"
-      MCP_PUBLIC_URL: http://localhost:3001/mcp
+      PORT: "8092"
+      MCP_PUBLIC_URL: http://localhost:8092/mcp
     ports:
-      - "3001:3001"
+      - "8092:8092"

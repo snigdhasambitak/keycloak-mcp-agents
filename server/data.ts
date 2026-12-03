@@ -13,6 +13,8 @@ export const tickets = [
 export const invoices: Invoice[] = [
   { id: 'INV-1001', customer: 'Acme', amountEur: 120, status: 'paid' },
   { id: 'INV-1002', customer: 'Globex', amountEur: 480, status: 'paid' },
+  { id: 'INV-1003', customer: 'Initech', amountEur: 75, status: 'paid' },
+  { id: 'INV-1004', customer: 'Umbrella', amountEur: 990, status: 'paid' },
 ];
 
 export function refund(invoiceId: string): { ok: true; invoice: Invoice } | { ok: false; error: string } {
