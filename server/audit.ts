@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 export interface AuditEvent {
   agent: string;
   user?: string;
+  subject?: string;
   roles?: string[];
   tool: string;
   outcome: 'allowed' | 'denied' | 'failed' | 'token refused';

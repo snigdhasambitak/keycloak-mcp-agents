@@ -118,7 +118,7 @@ function sharedKeyAuth(key: string) {
 async function keycloakAuth() {
   const keycloakUrl = requireEnv('KEYCLOAK_URL');
   const realm = process.env.KEYCLOAK_REALM ?? 'agents';
-  const discovery = await fetch(`${keycloakUrl}/realms/${realm}/.well-known/openid-configuration`);
+  const discovery = await fetch(`${keycloakUrl}/realms/${realm}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(5000) });
   if (!discovery.ok) throw new Error(`Keycloak discovery returned HTTP ${discovery.status}`);
   const oauthMetadata = (await discovery.json()) as OAuthMetadata & { introspection_endpoint: string; jwks_uri: string };
   const internal = (url: string) => url.replace(new URL(oauthMetadata.issuer).origin, keycloakUrl);
@@ -133,7 +133,7 @@ async function keycloakAuth() {
       oauthMetadata,
       resourceServerUrl: publicUrl,
       resourceName: 'Helpdesk and billing tools',
-      dangerouslyAllowInsecureIssuerUrl: oauthMetadata.issuer.startsWith('http://localhost'),
+      dangerouslyAllowInsecureIssuerUrl: new URL(oauthMetadata.issuer).hostname === 'localhost',
     }),
     gate: requireBearerAuth({
       verifier,

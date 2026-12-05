@@ -235,20 +235,28 @@
         }
       ],
       "realmRoles": []
+    },
+    {
+      "username": "service-account-billing-agent",
+      "enabled": true,
+      "serviceAccountClientId": "billing-agent",
+      "realmRoles": [
+        "refund-approver"
+      ]
     }
   ],
   "scopeMappings": [
     {
-      "client": "billing-agent",
+      "clientScope": "invoices:refund",
       "roles": [
         "refund-approver"
       ]
     }
   ],
   "defaultDefaultClientScopes": [
+    "agent-context",
     "tickets:read",
-    "invoices:read",
-    "agent-context"
+    "invoices:read"
   ],
   "defaultOptionalClientScopes": [
     "invoices:refund"
@@ -306,5 +314,7 @@
         ]
       }
     ]
-  }
+  },
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": true
 }
